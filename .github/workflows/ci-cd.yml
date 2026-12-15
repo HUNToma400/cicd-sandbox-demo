@@ -1,68 +1,56 @@
 name: CI/CD Pipeline - Sandbox
-
 on:
-push:
-branches: [ "main" ]
-workflow_dispatch:
-
+  push:
+    branches:
+      - main
+  workflow_dispatch:
 jobs:
-build-and-test:
-runs-on: ubuntu-latest
-steps:
-  - name: Forráskód lekérése (Checkout)
-    uses: actions/checkout@v4
-
-  - name: Node.js beállítása
-    uses: actions/setup-node@v4
-    with:
-      node-version: "22"
-      cache: "npm"
-
-  - name: Függőségek telepítése
-    run: npm ci
-
-  - name: Tesztek futtatása
-    run: npm test
-
-  - name: Release artifact létrehozása
-    run: |
-      mkdir -p dist
-      npm run package:artifact
-
-  - name: Artifact feltöltése
-    uses: actions/upload-artifact@v4
-    with:
-      name: cicd-sandbox-artifact
-      path: dist/app-artifact.tar.gz
-
-deploy-sandbox:
-needs: build-and-test
-runs-on: self-hosted
-shell: pwsh
-steps:
-  - name: Artifact letöltése
-    uses: actions/download-artifact@v4
-    with:
-      name: cicd-sandbox-artifact
-      path: ./incoming
-
-  - name: Telepítés és indítás a Sandbox mappában
-    run: |
-      $appDir = "C:\devops-sandbox\cicd-sandbox-demo"
-      New-Item -ItemType Directory -Force -Path $appDir | Out-Null
-
-      Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*src/server.js*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-
-      tar -xzf .\incoming\app-artifact.tar.gz -C $appDir
-      Set-Location $appDir
-      npm ci --omit=dev
-
-      Start-Process -FilePath "node" -ArgumentList "src/server.js" -WorkingDirectory $appDir -WindowStyle Hidden
-      Start-Sleep -Seconds 2
-
-  - name: Működés ellenőrzése (Smoke test)
-    run: |
-      $health = Invoke-RestMethod -Uri "http://localhost:3000/health"
-      if ($health.status -ne "ok") { throw "Health check sikertelen!" }
-      $tasks = Invoke-RestMethod -Uri "http://localhost:3000/tasks"
-      Write-Host "Sikeres deploy! Elérhető feladatok száma:" $tasks.Count
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run tests
+        run: npm test
+      - name: Create artifact
+        run: |
+          mkdir -p dist
+          npm run package:artifact
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cicd-sandbox-artifact
+          path: dist/app-artifact.tar.gz
+  deploy-sandbox:
+    needs: build-and-test
+    runs-on: self-hosted
+    shell: powershell
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: cicd-sandbox-artifact
+          path: ./incoming
+      - name: Deploy and start in sandbox
+        run: |
+          $appDir = "C:\devops-sandbox\cicd-sandbox-demo"
+          New-Item -ItemType Directory -Force -Path $appDir | Out-Null
+          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*src/server.js*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          tar -xzf .\incoming\app-artifact.tar.gz -C $appDir
+          Set-Location $appDir
+          npm ci --omit=dev
+          Start-Process -FilePath "node" -ArgumentList "src/server.js" -WorkingDirectory $appDir -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+      - name: Smoke test
+        run: |
+          $health = Invoke-RestMethod -Uri "http://localhost:3000/health"
+          if ($health.status -ne "ok") { throw "Health check failed" }
+          $tasks = Invoke-RestMethod -Uri "http://localhost:3000/tasks"
+          Write-Host "Deployed tasks count:" $tasks.Count
