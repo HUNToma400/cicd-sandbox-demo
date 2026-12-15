@@ -31,7 +31,9 @@ jobs:
   deploy-sandbox:
     needs: build-and-test
     runs-on: self-hosted
-    shell: powershell
+    defaults:
+      run:
+        shell: powershell
     steps:
       - name: Download artifact
         uses: actions/download-artifact@v4
